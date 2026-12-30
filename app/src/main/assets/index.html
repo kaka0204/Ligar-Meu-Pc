@@ -1,0 +1,90 @@
+<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+*{box-sizing:border-box;font-family:sans-serif}body{margin:0;background:radial-gradient(circle at 100% 0,#3a0309,#000 40%);background-color:#000;color:#fff;min-height:100vh;padding:14px 16px 96px}
+h1{font-size:18px;text-align:center;margin:4px 0 16px}section{display:none;animation:f .25s}section.on{display:block}@keyframes f{from{opacity:0}}
+.c{background:#111114;border:1px solid #29292e;border-radius:16px;padding:12px 14px;margin-bottom:10px}
+.f{display:flex;align-items:center;gap:10px}.f div{flex:1}small{color:#aaa}
+input{width:100%;background:none;border:0;color:#fff;font-size:16px;outline:0}
+button{background:none;border:0;color:#fff;font-size:15px}.r{color:#ff1a2b}
+#pw{display:block;margin:22px auto 8px;width:150px;height:150px;border-radius:50%;border:8px solid #ff1a2b;font-size:64px;box-shadow:0 0 34px #ff1a2b99,inset 0 0 24px #ff1a2b55}
+#pw:active{transform:scale(.95)}.m{text-align:center}
+.b{display:block;width:100%;border:1px solid #ff1a2b;border-radius:30px;padding:13px;margin:8px 0}
+.big{font-size:34px;font-weight:700}.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}.g .c{margin:0}
+#ring{width:200px;height:200px;margin:0 auto 14px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(#000 62%,transparent 63%),conic-gradient(#ff1a2b var(--p,0%),#26080b 0)}
+canvas{width:100%;height:70px}.bar{height:8px;background:#26262a;border-radius:8px}.bar i{display:block;height:8px;width:0;background:#ff1a2b;border-radius:8px;transition:width .5s}
+nav{position:fixed;left:10px;right:10px;bottom:10px;display:flex;background:#111114;border:1px solid #3a1015;border-radius:30px;padding:6px;z-index:999}
+nav button{flex:1;font-size:11px;color:#aaa;border-radius:24px;padding:6px}nav b{display:block;font-size:20px}nav .on{color:#ff1a2b;box-shadow:0 0 10px #ff1a2b66}
+#map{height:calc(100vh - 210px);border-radius:16px;background:#111}
+</style>
+<section id="s0"><button onclick="go(5)" style="float:right;font-size:24px">⚙</button>
+<h1 style="font-size:32px;text-align:left"><i>Wake <span class="r">PC</span></i><br><small style="font-size:13px">Ligue seu computador remotamente</small></h1>
+<div id="form"></div><button id="pw" onclick="wake()">⏻</button>
+<div class="m big"><i>LIGAR PC</i></div><p class="m" id="st">🟢 Pronto para ligar!</p><p class="m"><small id="info"></small></p></section>
+<section id="s1"><h1>🌡 Temperatura</h1><div id="ring"><div class="m"><div class="big" id="t0">--</div>CPU</div></div>
+<div class="g" id="temps"></div><br><div class="c">Histórico da CPU (desde que abriu, até 1 h)<canvas id="h0"></canvas><small>Escala: 0 a 100 °C</small></div>
+<div class="g" id="hist"></div></section>
+<section id="s2"><h1>📊 Uso do Sistema</h1><div id="uso"></div><p class="m"><small id="live"></small></p></section>
+<section id="s3"><h1>📍 Localização</h1><div class="c"><small>Seu PC está em:</small><div class="big" id="city" style="font-size:22px">Não definido</div><span id="on">Sem conexão</span></div>
+<div class="c g"><div>Distância<div class="big" id="dist">--</div></div><div>Tempo de carro<div class="big" id="eta">--</div></div></div>
+<p><small id="me">Minha localização: ainda não obtida</small></p>
+<button class="b" onclick="A.locate()">Atualizar minha localização</button><button class="b" onclick="go(4)">🗺 Ver no Mapa</button></section>
+<section id="s4"><h1><button onclick="go(3)">←</button> Rota até o PC <button class="r" onclick="sat=!sat;tiles()">Mapa / Satélite</button></h1><div id="map"></div></section>
+<section id="s5"><h1>⚙ Configurações</h1><div class="c"><small>IP do PC para monitorar (rede local ou Tailscale)</small><input id="pc" placeholder="192.168.1.8"></div>
+<button class="b" onclick="save();go(0)">Salvar</button><button class="b" onclick="setPc=true;A.locate()">Estou em casa: salvar este local como o do PC</button></section>
+<nav></nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),S=localStorage;
+const F={mac:['🖥 MAC do PC','0A:E0:AF:B3:00:67'],host:['🌐 Endereço de casa (DDNS ou IP)','192.168.1.255'],port:['🔌 Porta','9']};
+for(const k in F){$('form').insertAdjacentHTML('beforeend',`<div class="c f"><div><small>${F[k][0]}</small><input id="${k}"></div><button onclick="A.copy($('${k}').value);toast('Copiado')">📋</button></div>`);$(k).value=S[k]??F[k][1];$(k).onchange=save}
+$('pc').value=S.pc??'192.168.1.8';
+function save(){for(const k of['mac','host','port','pc'])S[k]=$(k).value.trim();info()}
+function info(){$('info').textContent=`Envio para ${$('host').value}:${$('port').value}`}info();
+function toast(m){$('st').textContent=m;alert(m)}
+function wake(){save();const p=+$('port').value;if(!(p>0&&p<65536))return toast('Porta inválida');$('st').textContent='Enviando...';A.wake(S.mac,S.host,p)}
+function woke(m){$('st').textContent=m=='ok'?'🟢 Sinal enviado. Aguarde cerca de 1 minuto.':'🔴 Erro: '+m}
+['⌂ Início','🌡 Temperatura','📊 Uso','📍 Localização'].forEach((n,i)=>{const[a,b]=n.split(' ');document.querySelector('nav').insertAdjacentHTML('beforeend',`<button onclick="go(${i})"><b>${a}</b>${b}</button>`)});
+let cur=0;
+function go(n){cur=n;document.querySelectorAll('section').forEach((s,i)=>s.classList.toggle('on',i==n));document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('on',i==(n==4?3:n)));if(n==3)A.locate();if(n==4)showMap();draw()}
+function back(){if(!cur)return false;go(cur==4?3:0);return true}
+const T=['CPU','GPU','Placa-mãe','SSD','HD'],U=['CPU','GPU','RAM'],H={};
+$('temps').innerHTML=T.slice(1).map((n,i)=>`<div class="c"><div class="big" id="t${i+1}">--</div><small>${n}</small></div>`).join('');
+$('hist').innerHTML=T.slice(1).map((n,i)=>`<div class="c"><small>${n}</small><canvas id="h${i+1}"></canvas></div>`).join('');
+$('uso').innerHTML=U.map((n,i)=>`<div class="c">${n}<div class="big" id="u${i}">--</div><small id="d${i}"></small><canvas id="g${i}"></canvas><div class="bar"><i id="b${i}"></i></div></div>`).join('');
+function add(k,v){const a=H[k]=H[k]||[];a.push(v);if(a.length>1800)a.shift()}
+function chart(id,a=[]){const c=$(id);if(!c.clientWidth)return;c.width=c.clientWidth;c.height=70;const x=c.getContext('2d');x.strokeStyle='#ff1a2b';x.lineWidth=2;x.beginPath();a.forEach((v,i)=>v!=null&&x.lineTo(i*c.width/Math.max(a.length-1,1),68-Math.min(v,100)*.66));x.stroke()}
+function draw(){T.forEach((n,i)=>chart('h'+i,H['t'+i]));U.forEach((n,i)=>chart('g'+i,H['u'+i]))}
+/* Lê o data.json do LibreHardwareMonitor */
+function parse(j){const t=[],u=[],m={};
+(function walk(n,hw,g,name){const img=n.ImageURL||'',x=n.Text||'';
+ if(/mainboard/.test(img))hw='mb';else if(hw!='mb'){if(/cpu\./.test(img))hw='cpu';else if(/nvidia|amd|ati|intel/.test(img))hw='gpu';else if(/ram\./.test(img)){hw=/virtual/i.test(x)?'':'ram'}else if(/hdd\./.test(img)){hw=/ssd|nvme/i.test(x)?'ssd':'hd'}}
+ if(/^(Temperatures|Load|Data)$/.test(x))g=x;
+ const v=parseFloat(String(n.Value).replace(',','.'));
+ if(!(n.Children||[]).length&&!isNaN(v)&&!/limit|warning|critical|resolution|distance/i.test(x)){
+  const i=['cpu','gpu','mb','ssd','hd'].indexOf(hw);
+  if(g=='Temperatures'&&i>=0&&(t[i]==null||/package|^gpu core/i.test(x)))t[i]=v;
+  if(g=='Load'&&((hw=='cpu'&&x=='CPU Total')||(hw=='gpu'&&x=='GPU Core')))u[i]=v;
+  if(hw=='ram'&&!/virtual/i.test(x)){if(g=='Load'&&x=='Memory')u[2]=v;if(g=='Data')m[x]=v}}
+ (n.Children||[]).forEach(c=>walk(c,hw,g))})(j,'','');
+return{t,u,m}}
+let online=false;
+function data(s){let d;try{d=parse(JSON.parse(s))}catch(e){}online=!!d;d=d||{t:[],u:[],m:{}};
+T.forEach((n,i)=>{const v=d.t[i];$('t'+i).textContent=v==null?'N/D':Math.round(v)+'°C';$('t'+i).style.color=v>=80?'#ff1a2b':v>=65?'#ffb020':'#fff';add('t'+i,v)});
+$('ring').style.setProperty('--p',(d.t[0]||0)+'%');
+U.forEach((n,i)=>{const v=d.u[i];$('u'+i).textContent=v==null?'N/D':Math.round(v)+'%';$('b'+i).style.width=(v||0)+'%';add('u'+i,v)});
+const a=d.m['Memory Used'],f=d.m['Memory Available'];$('d2').textContent=a!=null&&f!=null?`${a.toFixed(1)} de ${(a+f).toFixed(1)} GB`:'';
+$('live').textContent=online?'🔴 Uso em tempo real':'PC sem resposta. Confira o LibreHardwareMonitor e o IP em ⚙.';
+$('on').textContent=online?'🟢 Online agora':'⚫ Offline ou inacessível';draw();setTimeout(poll,2000)}
+function poll(){A.sensors($('pc').value.trim())}poll();
+let me,pc=JSON.parse(S.loc||'null'),setPc=false,map,layer,group,sat=false;
+function here(a,b){me=[a,b];$('me').textContent=`Minha localização: ${a.toFixed(5)}, ${b.toFixed(5)}`;if(setPc){setPc=false;pc=me;S.loc=JSON.stringify(pc);S.city='';toast('Local do PC salvo')}city();route()}
+function city(){if(!pc)return;$('city').textContent=S.city||'Local salvo por você';if(!S.city)fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&lat=${pc[0]}&lon=${pc[1]}`).then(r=>r.json()).then(j=>{const a=j.address;S.city=a.city||a.town||a.village||'';if(S.city)$('city').textContent=S.city}).catch(()=>{})}
+function tiles(){if(layer)layer.remove();const h=new Date().getHours();layer=L.tileLayer(sat?'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}':`https://{s}.basemaps.cartocdn.com/${h>=6&&h<18?'light_all':'dark_all'}/{z}/{x}/{y}.png`,{attribution:sat?'Esri':'© OpenStreetMap © CARTO'}).addTo(map)}
+function showMap(){if(!window.L)return toast('Mapa precisa de internet');if(!map){map=L.map('map').setView(pc||[-14,-52],pc?14:4);group=L.layerGroup().addTo(map)}tiles();setTimeout(()=>{map.invalidateSize();route()},100);A.locate()}
+function mark(p,t){L.circleMarker(p,{color:'#ff1a2b',fillOpacity:1,radius:8}).bindTooltip(t,{permanent:true}).addTo(group)}
+function route(){if(group){group.clearLayers();if(me)mark(me,'Você');if(pc)mark(pc,'Seu PC')}if(!me||!pc)return;
+fetch(`https://router.project-osrm.org/route/v1/driving/${me[1]},${me[0]};${pc[1]},${pc[0]}?overview=full&geometries=geojson`).then(r=>r.json()).then(j=>{const r=j.routes[0],d=r.distance<1000?Math.round(r.distance)+' m':(r.distance/1000).toFixed(1)+' km',m=Math.max(1,Math.round(r.duration/60)),e=m<60?m+' min':Math.floor(m/60)+' h '+m%60;$('dist').textContent=d;$('eta').textContent=e;
+if(group){const l=L.polyline(r.geometry.coordinates.map(c=>[c[1],c[0]]),{color:'#ff1a2b',weight:5}).bindTooltip(`🚗 ${e} · ${d}`,{permanent:true}).addTo(group);map.fitBounds(l.getBounds(),{padding:[30,30]})}}).catch(()=>{$('dist').textContent=$('eta').textContent='N/D'})}
+city();go(0);
+</script>
